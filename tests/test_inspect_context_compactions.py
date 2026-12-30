@@ -406,6 +406,23 @@ class ContextCompactionInspectionTests(unittest.TestCase):
             any(error.startswith("invalid_json_line:") for error in report["errors"])
         )
 
+    def test_partial_utf8_is_content_free_and_retried(self) -> None:
+        path = self.write_rollout([session_meta()])
+        with path.open("ab") as stream:
+            stream.write(b'{"type":"unused","payload":"sensitive-' + "中".encode()[:2])
+        with mock.patch.object(
+            MODULE, "_inspect_rollout_once", wraps=MODULE._inspect_rollout_once
+        ) as inspect_once:
+            report = self.inspect(stability_retries=1)
+        self.assertEqual(inspect_once.call_count, 2)
+        self.assertEqual(report["status"], "unavailable")
+        self.assertIsNone(report["compaction_count"])
+        self.assertEqual(report["errors"], ["rollout_invalid_utf8"])
+        self.assertNotIn("sensitive", json.dumps(report))
+        with path.open("ab") as stream:
+            stream.write("中".encode()[2:] + b'"}\n')
+        self.assertEqual(self.inspect()["status"], "available")
+
     def test_transient_event_mismatch_is_retried(self) -> None:
         inconsistent = MODULE._base_result(THREAD_ID, 5)
         inconsistent["status"] = "inconsistent"

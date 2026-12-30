@@ -1,20 +1,29 @@
 ---
 name: inspect-context-compactions
-description: Reliably inspect Codex rollout JSONL to determine an exact, content-free context-compaction count for the current or explicitly selected session. Use when Codex must check whether a session has been compacted repeatedly, apply a compaction threshold, prepare a trustworthy session handoff, or audit compaction metadata without exposing conversation or replacement-history content.
+description: Verify a Codex thread's context-compaction count without exposing rollout content. Use for read-only audits, threshold checks, or a requested workspace handoff without duplicate project and user-level files.
 ---
 
 # Inspect Context Compactions
 
-Use the bundled read-only inspector instead of estimating compactions from
-summaries, token usage, event prose, or conversation length.
+Resolve scripts relative to this `SKILL.md`. In the commands below,
+`$SKILL_DIR` stands for that absolute directory. Keep the working directory
+at the workspace where the task started.
 
-## Run the inspector
+## Choose one workflow
 
-From the repository root, run:
+- For a count, audit, or explicit rollout, run the read-only inspector.
+- Read applicable project instructions first. The helper recognizes common
+  policies but cannot interpret arbitrary prose. When the project manages
+  handoff, prefer its inspector and follow its threshold and paths. Check
+  once per event. Skip the user-level writer and duplicate outputs.
+- For a workspace handoff authorized by the user or standing instructions
+  outside a project-managed workflow, use the optional sync command below.
+  It already invokes the inspector. Installation alone schedules no checks.
+
+## Read-only inspection
 
 ```bash
-python3 \
-  .agents/skills/inspect-context-compactions/scripts/inspect_context_compactions.py
+python3 -I -B -X utf8 "$SKILL_DIR/scripts/inspect_context_compactions.py"
 ```
 
 The default invocation reads `CODEX_THREAD_ID`, searches the active Codex
@@ -22,12 +31,12 @@ sessions directory, and uses a threshold of five. Override inputs only when the
 current runtime does not expose them:
 
 ```bash
-python3 .agents/skills/inspect-context-compactions/scripts/inspect_context_compactions.py \
+python3 "$SKILL_DIR/scripts/inspect_context_compactions.py" \
   --thread-id <thread-id> \
   --sessions-root <sessions-directory> \
   --threshold <positive-integer>
 
-python3 .agents/skills/inspect-context-compactions/scripts/inspect_context_compactions.py \
+python3 "$SKILL_DIR/scripts/inspect_context_compactions.py" \
   --rollout <exact-rollout.jsonl> \
   --threshold <positive-integer>
 ```
@@ -53,6 +62,50 @@ Use the JSON `status` before reading the count:
 
 Treat `errors` as stable machine-readable reason codes. Use `window_numbers`,
 timestamps, and the mirrored-event cross-check only as metadata evidence.
+
+## Optional workspace handoff
+
+Use Python 3.11+ for this helper. On Windows, use the local Python executable
+in place of `python3`. Run the command once at each check requested by the
+workflow, for example at session start, resume, and after compaction.
+
+```bash
+python3 -I -B -X utf8 "$SKILL_DIR/scripts/sync_compaction_state.py"
+```
+
+1. Both stages check project instructions and hooks before writing.
+   On `reason=project_managed`, stop the global workflow and follow the
+   indicated project policy. On `status=already_saved`, do not repeat the
+   handoff. Never work around a skip by writing copies manually.
+2. Only `status=available` updates `.session/compaction-state.md` for the
+   current `CODEX_THREAD_ID`. A missing or inconsistent count cannot trigger
+   a handoff. Use the paths returned by the helper. If another thread or
+   an unowned file occupies the default paths, the helper isolates this
+   thread under `.session/threads/<thread-id>/`.
+3. Only when `needs_handoff=true` (at least five verified compactions and
+   an incomplete handoff), finish the current safe step. Write a concise
+   summary in the user's language covering the objective, agreed constraints,
+   completed changes, verification, relevant paths, and next action. Exclude
+   secrets, transcripts, and unrelated personal data.
+4. In the same directory, pass that summary as UTF-8 standard input to the
+   same command with `--handoff`. This uses the verified state without a
+   second count. It creates `SESSION_HANDOFF.md` and `NEW_SESSION_PROMPT.md`
+   without replacing existing documents. Verify the absolute handoff path
+   in the prompt and share the two paths and starter prompt with the user.
+   If saving fails, report the failure and provide the summary in chat.
+
+In Windows PowerShell, explicitly send UTF-8 to preserve non-ASCII text.
+With `$summary` set to the prepared handoff, run this only in step 4.
+
+```powershell
+& {
+    $OutputEncoding = [Text.UTF8Encoding]::new($false)
+    $summary | python -I -B -X utf8 "$SKILL_DIR/scripts/sync_compaction_state.py" --handoff
+}
+```
+
+When resuming from a handoff, read the specified document and check current files.
+Start the new thread's count independently.
 
 ## Preserve counting and privacy guarantees
 
@@ -82,8 +135,5 @@ timestamps, and the mirrored-event cross-check only as metadata evidence.
   the file keeps changing across all bounded attempts.
 - Never print messages, tool output, `replacement_history`, or other rollout
   content.
-- Keep the operation read-only. Do not rewrite, truncate, move, or delete
-  rollout files.
-
-If a workflow has its own handoff threshold or fallback policy, apply that
-policy only after reading this inspector's verified status.
+- Keep rollout access read-only in both workflows. Do not rewrite, truncate,
+  move, or delete rollout files.

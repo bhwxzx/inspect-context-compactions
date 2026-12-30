@@ -89,7 +89,7 @@ def _has_retryable_tail_error(report: dict[str, Any]) -> bool:
     if not isinstance(errors, list):
         return False
     return any(
-        error == "context_compacted_event_count_mismatch"
+        error in ("context_compacted_event_count_mismatch", "rollout_invalid_utf8")
         or (isinstance(error, str) and error.startswith("invalid_json_line:"))
         for error in errors
     )
@@ -204,6 +204,11 @@ def _inspect_rollout_once(
                         legacy_windows.add(window)
                     if window == 0:
                         errors.append(f"compaction_event_without_window:{line_number}")
+    except UnicodeDecodeError:
+        # An active writer may have flushed only part of a multibyte character.
+        # Never print the exception or its source bytes.
+        result["errors"] = ["rollout_invalid_utf8"]
+        return result
     except OSError:
         result["errors"] = ["rollout_read_failed"]
         return result
