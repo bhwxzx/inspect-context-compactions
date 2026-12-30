@@ -7,6 +7,7 @@ import argparse
 import json
 import os
 import re
+import runpy
 import stat
 import subprocess
 import sys
@@ -276,6 +277,8 @@ def main() -> int:
     cli = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     cli.add_argument("--handoff", action="store_true",
                      help="Save a UTF-8 summary from stdin after a verified threshold crossing.")
+    cli.add_argument("--cleanup-deleted", action="store_true",
+                     help="Opt in to guarded Windows projectless workspace recycling on sync.")
     args = cli.parse_args()
     try:
         report = run(Path.cwd(), os.environ.get("CODEX_THREAD_ID", ""), args.handoff)
@@ -283,6 +286,13 @@ def main() -> int:
         reason = str(exc) if type(exc) is ValueError else type(exc).__name__
         print(json.dumps({"status": "unavailable", "errors": [reason], "needs_handoff": False}))
         return 1
+    if args.cleanup_deleted and not args.handoff and report["status"] == "available":
+        try:
+            module = runpy.run_path(str(INSPECTOR.with_name("cleanup_deleted_workspaces.py")))
+            report["cleanup"] = module["cleanup"](apply=True)
+        except Exception:
+            # An unavailable optional cleanup must never invalidate a verified count.
+            report["cleanup"] = {"status": "skipped", "reason": "cleanup_unavailable"}
     print(json.dumps(report))
     return 0
 

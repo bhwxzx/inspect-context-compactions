@@ -1,6 +1,6 @@
 ---
 name: inspect-context-compactions
-description: Verify a Codex thread's context-compaction count without exposing rollout content. Use for read-only audits, threshold checks, or a requested workspace handoff without duplicate project and user-level files.
+description: Verify Codex context compactions privately, coordinate workspace handoffs without duplicate project files, and optionally recycle registered Windows Desktop workspaces after confirmed deletion of projectless chats.
 ---
 
 # Inspect Context Compactions
@@ -19,6 +19,8 @@ at the workspace where the task started.
 - For a workspace handoff authorized by the user or standing instructions
   outside a project-managed workflow, use the optional sync command below.
   It already invokes the inspector. Installation alone schedules no checks.
+- Enable automatic workspace cleanup only with explicit user authorization.
+  A read-only count, plain sync, or handoff never triggers cleanup.
 
 ## Read-only inspection
 
@@ -106,6 +108,42 @@ With `$summary` set to the prepared handoff, run this only in step 4.
 
 When resuming from a handoff, read the specified document and check current files.
 Start the new thread's count independently.
+
+## Optional cleanup for Windows Desktop
+
+When authorized, add `--cleanup-deleted` to the existing user-level sync
+command. Keep the same check schedule and run it only once per event.
+Remove the flag to disable cleanup. This requires Python 3.11+ with pywin32
+and the packaged Windows app's default local profile and workspace layout.
+
+Each successful global sync in a verified projectless chat registers that
+chat and checks earlier registrations. A later sync can send a deleted
+chat's **entire directory**, including `work`, `outputs`, and handoff files,
+to the Windows Recycle Bin. It never deletes parent folders. There is no
+background service. Archiving, a missing thread, and old unregistered
+folders cannot trigger cleanup. Restore recycled folders in Windows.
+
+This command previews counts without registering or recycling anything.
+
+```powershell
+python -I -B -X utf8 "$SKILL_DIR/scripts/cleanup_deleted_workspaces.py"
+```
+
+- The private ledger at `~/.codex/inspect-context-compactions.sqlite3` binds
+  the original desktop owner, thread, folder identity, and registration time.
+  Only `~/Documents/Codex/YYYY-MM-DD/<chat>` is eligible. Codex's own
+  databases, logs and session files are only read.
+- A successful Desktop `thread/delete` response for the same ID must follow
+  registration. Remaining threads, archived rollouts, locks, overlapping
+  projects, changed ownership, later edits, links and unknown formats
+  block recycling. Rotated logs can leave a folder unconfirmed.
+- Project markers also protect nested repositories. Only independently
+  reviewed, unchanged test fixtures fingerprinted at initial enrollment
+  under `work/` may be exempt from the marker check. Automatic sync never
+  grants exemptions. Never edit the ledger or bypass a failed check.
+- Read `cleanup` separately from the compaction result. Report successful
+  recycling or a failed move. Never retry with a permanent delete. A move
+  is claimed once so a restored directory stays in place.
 
 ## Preserve counting and privacy guarantees
 
